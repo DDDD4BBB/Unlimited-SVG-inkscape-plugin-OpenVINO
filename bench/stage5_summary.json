@@ -1,0 +1,78 @@
+{
+  "merged_fp16": {
+    "images": 10,
+    "matching_pixels": 10,
+    "matching_prefixes": 10,
+    "matching_outputs": 10,
+    "matching_svgs": 10,
+    "median_pair_ssim": 1.0,
+    "python": {
+      "wall_seconds": 206.7730053000014,
+      "compilation_seconds": 30.887258799990377,
+      "decoder_compile_seconds": 8.553889299997536,
+      "prefill_seconds": 6.568992200020148,
+      "decode_seconds": 166.74451469999985,
+      "first512_tps": 203.2039709866507,
+      "tokens": 28571,
+      "vram_gib": 6.96881103515625,
+      "shared_gib": 5.240291595458984,
+      "decode_vram_gib": 6.96881103515625,
+      "decode_shared_gib": 0.3320884704589844,
+      "valid": 10,
+      "median_ssim": 0.8833742406417104
+    },
+    "rust": {
+      "wall_seconds": 201.511819,
+      "compilation_seconds": 38.7115659,
+      "decoder_compile_seconds": 11.0299204,
+      "prefill_seconds": 6.6130119,
+      "decode_seconds": 154.6428993,
+      "first512_tps": 204.7414766963011,
+      "tokens": 28571,
+      "vram_gib": 6.93548583984375,
+      "shared_gib": 5.293025970458984,
+      "decode_vram_gib": 6.93548583984375,
+      "decode_shared_gib": 0.3848228454589844,
+      "valid": 10,
+      "median_ssim": 0.8833742406417104
+    }
+  },
+  "merged_int8": {
+    "images": 10,
+    "matching_pixels": 10,
+    "matching_prefixes": 10,
+    "matching_outputs": 10,
+    "matching_svgs": 10,
+    "median_pair_ssim": 1.0,
+    "python": {
+      "wall_seconds": 357.34765219999827,
+      "compilation_seconds": 62.59997579999981,
+      "decoder_compile_seconds": 8.73751799999809,
+      "prefill_seconds": 6.76546979998966,
+      "decode_seconds": 285.43965200000093,
+      "first512_tps": 221.7515295766117,
+      "tokens": 48360,
+      "vram_gib": 6.74237060546875,
+      "shared_gib": 2.8809165954589844,
+      "decode_vram_gib": 5.5054931640625,
+      "decode_shared_gib": 0.3281822204589844,
+      "valid": 10,
+      "median_ssim": 0.8864888355503081
+    },
+    "rust": {
+      "wall_seconds": 333.2778239,
+      "compilation_seconds": 54.3508096,
+      "decoder_compile_seconds": 12.342654,
+      "prefill_seconds": 6.661202,
+      "decode_seconds": 270.91788660000003,
+      "first512_tps": 217.4149733352425,
+      "tokens": 48360,
+      "vram_gib": 6.78924560546875,
+      "shared_gib": 2.9336509704589844,
+      "decode_vram_gib": 4.90106201171875,
+      "decode_shared_gib": 0.3809165954589844,
+      "valid": 10,
+      "median_ssim": 0.8864888355503081
+    }
+  }
+}
