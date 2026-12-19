@@ -1,5 +1,6 @@
 mod assets;
 mod engine;
+mod inkscape;
 mod monitor;
 mod native;
 mod preprocess;
@@ -55,6 +56,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Devices,
+    Inkscape(inkscape::Options),
     Vectorize {
         #[arg(required = true)]
         images: Vec<PathBuf>,
@@ -118,7 +120,20 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
 }
 
 fn run() -> Result<bool> {
+    if std::env::args_os()
+        .next()
+        .as_deref()
+        .and_then(|p| Path::new(p).file_stem())
+        .is_some_and(|name| name.eq_ignore_ascii_case("unlimited-svg-inkscape"))
+    {
+        inkscape::installed()?;
+        return Ok(true);
+    }
     match Cli::parse().command {
+        Command::Inkscape(options) => {
+            inkscape::run(options, None)?;
+            Ok(true)
+        }
         Command::Devices => {
             let core = openvino::Core::new()?;
             println!("OpenVINO {}", openvino::version().build_number);

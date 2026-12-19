@@ -14,6 +14,7 @@ use crate::{
 
 unsafe extern "C" {
     fn svg_native_error() -> *const c_char;
+    fn svg_extension_write(bytes: *const c_char, size: usize) -> i32;
     fn svg_decoder_open(
         path: *const u16,
         device: *const c_char,
@@ -48,6 +49,12 @@ fn status(code: i32) -> Result<()> {
         bail!("{}", error.into_owned());
     }
     Ok(())
+}
+
+pub fn write_extension_output(svg: &str) -> Result<()> {
+    // SAFETY: The UTF-8 slice remains live for the call. The shim uses its explicit
+    // length, writes synchronously, and stores no pointer.
+    status(unsafe { svg_extension_write(svg.as_ptr().cast(), svg.len()) })
 }
 
 pub struct Decoder(NonNull<c_void>);

@@ -90,11 +90,31 @@ fn argmax(logits: &[f32]) -> Result<(u32, f32)> {
 
 struct Job {
     path: PathBuf,
-    dir: PathBuf,
     placement: preprocess::Placement,
     values: Vec<f32>,
     cache: Vec<Vec<u8>>,
     timings: Timings,
+}
+
+impl Job {
+    fn new(path: &Path, canvas: &image::RgbImage, placement: preprocess::Placement) -> Self {
+        Self {
+            path: path.to_owned(),
+            placement,
+            values: preprocess::normalize(canvas),
+            cache: Vec::with_capacity(LAYERS * 2),
+            timings: Timings::new(),
+        }
+    }
+}
+
+struct Generation {
+    raw: String,
+    ids: Vec<u32>,
+    first_score: f32,
+    first512: Option<f64>,
+    checkpoints: BTreeMap<usize, f64>,
+    elapsed: f64,
 }
 
 struct Engine {
@@ -105,6 +125,7 @@ struct Engine {
     assets: Assets,
     artifact_dir: PathBuf,
     compilation: Timings,
+    verbose: bool,
 }
 
 fn stage(monitor: Option<&Monitor>, name: &str) -> Result<()> {
@@ -115,7 +136,7 @@ fn stage(monitor: Option<&Monitor>, name: &str) -> Result<()> {
 }
 
 impl Engine {
-    fn new(artifact_dir: &Path, profile: Profile) -> Result<Self> {
+    fn new(artifact_dir: &Path, profile: Profile, verbose: bool) -> Result<Self> {
         let mut core = Core::new()?;
         let (device, card) = devices(&core)?
             .into_iter()
@@ -123,7 +144,9 @@ impl Engine {
             .context("OpenVINO could not find Intel Arc B580")?;
         core.set_property(&device, &RwPropertyKey::HintInferencePrecision, "f16")?;
         let assets = Assets::load(&artifact_dir.join("full"), &artifact_dir.join("rust"))?;
-        eprintln!("{} {} {}", openvino::version().build_number, device, card);
+        if verbose {
+            eprintln!("{} {} {}", openvino::version().build_number, device, card);
+        }
         Ok(Self {
             core,
             device,
@@ -132,6 +155,7 @@ impl Engine {
             assets,
             artifact_dir: artifact_dir.to_owned(),
             compilation: Timings::new(),
+            verbose,
         })
     }
 
@@ -175,7 +199,9 @@ impl Engine {
             let mut req = model.create_infer_request()?;
             self.compilation
                 .insert(name.clone(), start.elapsed().as_secs_f64());
-            eprintln!("Compiled {name} {:.2}s", self.compilation[&name]);
+            if self.verbose {
+                eprintln!("Compiled {name} {:.2}s", self.compilation[&name]);
+            }
             stage(monitor, &name)?;
             let h = HIDDEN as i64;
             let n = PREFIX as i64;
@@ -221,13 +247,32 @@ impl Engine {
         Ok(())
     }
 
+    fn decoder(&mut self, control: &Control, monitor: Option<&Monitor>) -> Result<Decoder> {
+        control.check()?;
+        stage(monitor, "compile_decoder")?;
+        let start = Instant::now();
+        let dir = self.artifact_dir.join("rust");
+        let decoder = Decoder::open(
+            &dir.join(format!("{}.xml", self.profile.name())),
+            self.device.as_ref(),
+            &dir.join(self.profile.config()),
+        )
+        .with_context(|| format!("Compiling {} decoder on {}", self.profile.name(), self.card))?;
+        self.compilation
+            .insert("decoder".to_owned(), start.elapsed().as_secs_f64());
+        if self.verbose {
+            eprintln!("Compiled decoder {:.2}s", self.compilation["decoder"]);
+        }
+        Ok(decoder)
+    }
+
     fn generate(
         &self,
-        job: Job,
+        job: &Job,
         decoder: &mut Decoder,
         limit: usize,
         control: &Control,
-    ) -> Result<bool> {
+    ) -> Result<Generation> {
         let start = Instant::now();
         let (mut token, first_score) = argmax(&job.values)?;
         decoder.seed(&job.cache)?;
@@ -270,9 +315,28 @@ impl Engine {
             .strip_suffix("<｜end▁of▁sentence｜>")
             .unwrap_or(&raw)
             .trim();
-        std::fs::write(job.dir.join("raw.txt"), raw)?;
+        Ok(Generation {
+            raw: raw.to_owned(),
+            ids,
+            first_score,
+            first512,
+            checkpoints,
+            elapsed,
+        })
+    }
+
+    fn save(&self, job: &Job, dir: &Path, limit: usize, generation: Generation) -> Result<bool> {
+        let Generation {
+            raw,
+            ids,
+            first_score,
+            first512,
+            checkpoints,
+            elapsed,
+        } = generation;
+        std::fs::write(dir.join("raw.txt"), &raw)?;
         write_json(
-            &job.dir.join("tokens.json"),
+            &dir.join("tokens.json"),
             &json!({"prefix": self.assets.prefix, "output": ids}),
         )?;
         let mut info = json!({
@@ -280,14 +344,14 @@ impl Engine {
             "device": self.card, "openvino": openvino::version().build_number,
             "expert_weights": self.profile.name(), "kv_precision": "f16",
             "placement": job.placement, "timings": job.timings, "generated": ids.len(),
-            "stop": if token == 1 { "eos" } else { "limit" },
+            "stop": if ids.last() == Some(&1) { "eos" } else { "limit" },
             "max_new_tokens": limit, "first_score": first_score, "first512_seconds": first512,
             "checkpoints": checkpoints, "decode_seconds": elapsed,
             "seconds": job.timings.values().sum::<f64>() + elapsed,
         });
-        let valid = match svg::extract(raw) {
+        let valid = match svg::extract(&raw) {
             Ok(svg) => {
-                std::fs::write(job.dir.join("output.svg"), svg)?;
+                std::fs::write(dir.join("output.svg"), svg)?;
                 true
             }
             Err(err) => {
@@ -295,7 +359,7 @@ impl Engine {
                 false
             }
         };
-        write_json(&job.dir.join("run.json"), &info)?;
+        write_json(&dir.join("run.json"), &info)?;
         eprintln!(
             "{} {} tokens {:.2}s {}",
             job.path.display(),
@@ -305,6 +369,31 @@ impl Engine {
         );
         Ok(valid)
     }
+}
+
+pub fn vectorize_embedded(
+    artifact_dir: &Path,
+    profile: Profile,
+    path: &Path,
+    canvas: &image::RgbImage,
+    placement: preprocess::Placement,
+    limit: usize,
+    control: &Control,
+) -> Result<String> {
+    control.check()?;
+    let mut engine = Engine::new(artifact_dir, profile, false)?;
+    let mut job = Job::new(path, canvas, placement);
+    engine.prefill(std::slice::from_mut(&mut job), control, None)?;
+    let mut decoder = engine.decoder(control, None)?;
+    let generation = engine.generate(&job, &mut decoder, limit, control)?;
+    control.check()?;
+    ensure!(
+        !generation.raw.contains("<!DOCTYPE"),
+        "DTD в выводе модели запрещён"
+    );
+    Ok(svg::extract(&generation.raw)
+        .context("The model did not return a complete SVG")?
+        .to_owned())
 }
 
 pub fn vectorize(
@@ -318,7 +407,7 @@ pub fn vectorize(
 ) -> Result<bool> {
     let start = Instant::now();
     control.check()?;
-    let mut engine = Engine::new(artifact_dir, profile)?;
+    let mut engine = Engine::new(artifact_dir, profile, true)?;
     let mut jobs = Vec::with_capacity(paths.len());
     for path in paths {
         control.check()?;
@@ -327,39 +416,19 @@ pub fn vectorize(
         let (canvas, placement) =
             preprocess::prepare(path).with_context(|| format!("Preparing {}", path.display()))?;
         canvas.save(dir.join("input.png"))?;
-        jobs.push(Job {
-            path: path.clone(),
-            dir,
-            placement,
-            values: preprocess::normalize(&canvas),
-            cache: Vec::with_capacity(LAYERS * 2),
-            timings: Timings::new(),
-        });
+        jobs.push(Job::new(path, &canvas, placement));
     }
     engine.prefill(&mut jobs, control, monitor)?;
-    control.check()?;
-    stage(monitor, "compile_decoder")?;
-    let t = Instant::now();
-    let dir = artifact_dir.join("rust");
-    let mut decoder = Decoder::open(
-        &dir.join(format!("{}.xml", profile.name())),
-        engine.device.as_ref(),
-        &dir.join(profile.config()),
-    )
-    .with_context(|| format!("Compiling {} decoder on {}", profile.name(), engine.card))?;
-    engine
-        .compilation
-        .insert("decoder".to_owned(), t.elapsed().as_secs_f64());
-    eprintln!("Compiled decoder {:.2}s", engine.compilation["decoder"]);
+    let mut decoder = engine.decoder(control, monitor)?;
     let mut valid = true;
     for job in jobs {
         control.check()?;
-        let name = job.path.file_stem().unwrap_or_default().to_string_lossy();
-        stage(monitor, &format!("decode_{name}"))?;
-        let path = job.path.clone();
-        valid &= engine
-            .generate(job, &mut decoder, limit, control)
-            .with_context(|| format!("Decoding {}", path.display()))?;
+        let name = job.path.file_stem().context("Input needs a file name")?;
+        stage(monitor, &format!("decode_{}", name.to_string_lossy()))?;
+        let generation = engine
+            .generate(&job, &mut decoder, limit, control)
+            .with_context(|| format!("Decoding {}", job.path.display()))?;
+        valid &= engine.save(&job, &output.join(name), limit, generation)?;
     }
     write_json(
         &output.join("timing.json"),

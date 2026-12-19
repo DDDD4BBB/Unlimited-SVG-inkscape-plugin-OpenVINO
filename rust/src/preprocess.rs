@@ -1,18 +1,25 @@
-use std::{fs::File, io::BufReader, path::Path};
+use std::{
+    fs::File,
+    io::{BufRead, BufReader, Cursor, Seek},
+    path::Path,
+};
 
 use anyhow::{Result, ensure};
-use image::{DynamicImage, ImageDecoder, Rgb, RgbImage, codecs::png::PngDecoder, imageops};
+use image::{
+    DynamicImage, ImageDecoder, Rgb, RgbImage, codecs::png::PngDecoder, imageops,
+    metadata::Orientation,
+};
 use serde::Serialize;
 
 pub const SIZE: usize = 2048;
 const BITS: u32 = 22;
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 pub struct Placement {
-    width: u32,
-    height: u32,
-    x: u32,
-    y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub x: u32,
+    pub y: u32,
 }
 
 fn cubic(x: f64) -> f64 {
@@ -84,9 +91,26 @@ fn resize_axis(input: RgbImage, target: u32, horizontal: bool) -> RgbImage {
 }
 
 pub fn prepare(path: &Path) -> Result<(RgbImage, Placement)> {
-    let mut decoder = PngDecoder::new(BufReader::new(File::open(path)?))?;
+    let (canvas, placement, _) = prepare_reader(BufReader::new(File::open(path)?), true)?;
+    Ok((canvas, placement))
+}
+
+pub fn prepare_embedded(png: &[u8]) -> Result<(RgbImage, Placement, (u32, u32))> {
+    prepare_reader(Cursor::new(png), false)
+}
+
+fn prepare_reader(
+    reader: impl BufRead + Seek,
+    apply_exif: bool,
+) -> Result<(RgbImage, Placement, (u32, u32))> {
+    let mut decoder = PngDecoder::new(reader)?;
     decoder.set_limits(image::Limits::default())?;
     let orientation = decoder.orientation()?;
+    ensure!(
+        apply_exif || orientation == Orientation::NoTransforms,
+        "Embedded PNG has unsupported EXIF orientation"
+    );
+    let source_size = decoder.dimensions();
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
     // Pillow converts 16-bit grayscale PNG to 8-bit by clipping, and uses the
@@ -140,6 +164,7 @@ pub fn prepare(path: &Path) -> Result<(RgbImage, Placement)> {
             x,
             y,
         },
+        source_size,
     ))
 }
 

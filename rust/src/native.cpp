@@ -1,5 +1,7 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
+#include <fcntl.h>
+#include <io.h>
 
 #include <openvino/core/op_extension.hpp>
 #include <openvino/openvino.hpp>
@@ -81,6 +83,22 @@ void check(bool valid, const char* message) {
 }
 
 extern "C" const char* svg_native_error() noexcept { return last_error.data(); }
+
+extern "C" int svg_extension_write(const char* bytes, size_t size) noexcept {
+    return protect([&] {
+        // GLib launches Windows extensions with inherited C runtime descriptors.
+        // Use the descriptor attached to stdout and keep XML in binary UTF-8.
+        const auto fd = _fileno(stdout);
+        check(fd >= 0 && _setmode(fd, _O_BINARY) != -1, "Inkscape stdout is unavailable");
+        while (size > 0) {
+            const auto part = static_cast<unsigned>(size > 8192 ? 8192 : size);
+            const auto written = _write(fd, bytes, part);
+            check(written > 0, "Writing SVG to Inkscape stdout failed");
+            bytes += written;
+            size -= written;
+        }
+    });
+}
 
 extern "C" int svg_decoder_open(const wchar_t* path, const char* device,
                                 const char* config, Decoder** out) noexcept {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+  <name>Векторизовать через Unlimited-SVG</name>
+  <id>org.unlimited-svg.vectorize</id>
+  <param name="profile" type="optiongroup" appearance="combo" gui-text="Профиль">
+    <option value="fp16">FP16</option>
+    <option value="int8">INT8</option>
+  </param>
+  <param name="limit" type="int" min="1" max="30000" gui-text="Лимит токенов">30000</param>
+  <param name="keep-original" type="bool" gui-text="Показывать исходный PNG">true</param>
+  <effect needs-live-preview="false" show-stderr="true">
+    <object-type>image</object-type>
+    <effects-menu>
+      <submenu name="Unlimited-SVG"/>
+    </effects-menu>
+  </effect>
+  <script>
+    <command location="inx">unlimited-svg-inkscape.exe</command>
+  </script>
+</inkscape-extension>
