@@ -1,0 +1,36 @@
+# Python and uv
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Rust
+target/
+**/*.rs.bk
+
+# Local models and generated results
+/models/
+/artifacts/
+/outputs/
+/.cache/
+*.safetensors
+*.onnx
+*.pt
+*.pth
+
+# Local configuration and OS files
+.env
+.env.*
+!.env.example
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store

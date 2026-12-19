@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rust"
+  short_description: "Разработка CLI и расширения Inkscape"
+  default_prompt: "Используй $rust для проверки передачи SVG через stdout расширения Inkscape."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Python"
+  short_description: "Проверка модели и экспорт в OpenVINO"
+  default_prompt: "Используй $python для сравнения результатов PyTorch и OpenVINO на Data/Vector.png."
