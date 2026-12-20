@@ -14,6 +14,7 @@ use crate::{
 
 unsafe extern "C" {
     fn svg_native_error() -> *const c_char;
+    fn svg_extension_watch_host() -> i32;
     fn svg_extension_write(bytes: *const c_char, size: usize) -> i32;
     fn svg_decoder_open(
         path: *const u16,
@@ -49,6 +50,11 @@ fn status(code: i32) -> Result<()> {
         bail!("{}", error.into_owned());
     }
     Ok(())
+}
+
+pub fn watch_extension_host() -> Result<()> {
+    // SAFETY: The shim takes no Rust data and manages its Windows handles.
+    status(unsafe { svg_extension_watch_host() })
 }
 
 pub fn write_extension_output(svg: &str) -> Result<()> {

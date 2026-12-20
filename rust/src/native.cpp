@@ -80,9 +80,44 @@ void check(bool valid, const char* message) {
     if (!valid)
         throw std::runtime_error(message);
 }
+
+void CALLBACK extension_host_exited(void*, BOOLEAN) {
+    // The editor can no longer consume the result. Exit even if OpenVINO
+    // is inside a blocking GPU compilation call.
+    TerminateProcess(GetCurrentProcess(), ERROR_CANCELLED);
+}
 }
 
 extern "C" const char* svg_native_error() noexcept { return last_error.data(); }
+
+extern "C" int svg_extension_watch_host() noexcept {
+    return protect([] {
+        const auto fd = _fileno(stdout);
+        if (fd < 0)
+            return;
+        const auto pipe = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+        if (pipe == INVALID_HANDLE_VALUE || GetFileType(pipe) != FILE_TYPE_PIPE)
+            return;
+
+        // GLib creates the stdout pipe in Inkscape before starting its short-lived
+        // launcher. The pipe server identifies the editor even after that launcher exits.
+        ULONG pid = 0;
+        check(GetNamedPipeServerProcessId(pipe, &pid), "Cannot identify the Inkscape output pipe owner");
+        if (pid == GetCurrentProcessId())
+            return;
+        const auto host = OpenProcess(SYNCHRONIZE, FALSE, pid);
+        check(host != nullptr, "The Inkscape output pipe owner is unavailable");
+
+        // The wait and the process handle are owned by this one-shot extension
+        // process. Windows releases both when the extension exits.
+        HANDLE wait = nullptr;
+        if (!RegisterWaitForSingleObject(&wait, host, extension_host_exited,
+                                         nullptr, INFINITE, WT_EXECUTEONLYONCE)) {
+            CloseHandle(host);
+            throw std::runtime_error("Cannot watch the Inkscape output pipe owner");
+        }
+    });
+}
 
 extern "C" int svg_extension_write(const char* bytes, size_t size) noexcept {
     return protect([&] {

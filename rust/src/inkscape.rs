@@ -47,6 +47,7 @@ struct ExtensionCli {
 }
 
 pub(crate) fn installed() -> Result<()> {
+    crate::native::watch_extension_host()?;
     let exe = std::env::current_exe()?;
     let dir = exe
         .parent()
