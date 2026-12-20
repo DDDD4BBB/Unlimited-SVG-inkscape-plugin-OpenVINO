@@ -36,3 +36,7 @@ Windows, OpenVINO 2026.5.1, драйвер Intel 32.0.101.9261. Один пар�
 | INT8 | 357,35 / 333,28 с | 5,51 / 4,90 ГиБ | 0,8865 |
 
 В каждом профиле Rust и Python получили одинаковые токены и SVG на всех 10 изображениях. В Inkscape 1.4.4 проверены вставка группы поверх исходного PNG и остановка расчёта при закрытии редактора. Проверку устройств прошла Arc B580 (`GPU.0`). Встроенная AMD Radeon (`GPU.1`, `gfx1103`) вернула `CL_BUILD_PROGRAM_FAILURE` на энкодере и исключена из списка. [Подробные замеры](https://github.com/DDDD4BBB/Unlimited-SVG-inkscape-plugin-OpenVINO/blob/codex/inkscape-exit/bench/stage5.md)
+
+## Лицензия
+
+Код этого расширения распространяется по [лицензии MIT](LICENSE). Модель [Baidu Unlimited-SVG](https://huggingface.co/baidu/Unlimited-SVG/blob/63a509cb38ff64917dbc76662bf2fdf4856e47b2/LICENSE) распространяется по MIT с уведомлением Baidu. OpenVINO распространяется по [Apache-2.0](https://github.com/openvinotoolkit/openvino/blob/master/LICENSE). Лицензии сторонних компонентов входят в Windows-архив.

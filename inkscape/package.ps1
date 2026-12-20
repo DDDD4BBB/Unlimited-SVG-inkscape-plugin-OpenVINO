@@ -53,6 +53,7 @@ foreach ($dependency in ($metadata | ConvertFrom-Json).packages) {
     }
 }
 Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $staging
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $staging
 $archive = "$staging.zip"
 Compress-Archive -LiteralPath $staging -DestinationPath $archive
 Write-Output $archive
