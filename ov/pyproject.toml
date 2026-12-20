@@ -1,0 +1,28 @@
+[project]
+name = "unlimited-svg-ov"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "openvino>=2026.0",
+    "numpy<3",
+    "torch==2.10.0+cpu",
+    "pytest",
+    "pillow==13.0.0",
+    "tokenizers==0.20.3",
+    "defusedxml>=0.7.1",
+    "safetensors==0.8.0",
+    "einops>=0.8.2",
+    "easydict>=1.15",
+    "scikit-image>=0.26.0",
+]
+
+[tool.uv]
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.uv.sources]
+torch = { index = "cpu" }
+
+[[tool.uv.index]]
+name = "cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

@@ -1,0 +1,21 @@
+<CustomLayer name="GateUp" type="SimpleGPU" version="1">
+  <Kernel entry="gate"><Source filename="gate.cl"/></Kernel>
+  <Buffers>
+    <Tensor arg-index="0" type="input" port-index="0" format="BFYX"/>
+    <Tensor arg-index="1" type="input" port-index="1" format="BFYX"/>
+    <Tensor arg-index="2" type="input" port-index="2" format="BFYX"/>
+    <Tensor arg-index="3" type="input" port-index="3" format="BFYX"/>
+    <Tensor arg-index="4" type="output" port-index="0" format="BFYX"/>
+  </Buffers>
+  <WorkSizes global="X*B*16" local="128"/>
+</CustomLayer>
+<CustomLayer name="Routed" type="SimpleGPU" version="1">
+  <Kernel entry="routed"><Source filename="routed.cl"/></Kernel>
+  <Buffers>
+    <Tensor arg-index="0" type="input" port-index="0" format="BFYX"/>
+    <Tensor arg-index="1" type="input" port-index="1" format="BFYX"/>
+    <Tensor arg-index="2" type="input" port-index="2" format="BFYX"/>
+    <Tensor arg-index="3" type="output" port-index="0" format="BFYX"/>
+  </Buffers>
+  <WorkSizes global="X*B*16" local="128"/>
+</CustomLayer>

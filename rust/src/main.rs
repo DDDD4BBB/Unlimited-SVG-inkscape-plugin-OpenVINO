@@ -19,9 +19,10 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum Profile {
     Fp16,
     Int8,
@@ -44,10 +45,7 @@ impl Profile {
 }
 
 #[derive(Parser)]
-#[command(
-    version,
-    about = "Convert PNG to SVG using Unlimited-SVG on Intel Arc B580"
-)]
+#[command(version, about = "Convert PNG to SVG with Unlimited-SVG and OpenVINO")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -55,7 +53,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    Devices,
+    /// Test the actual model on each enumerated OpenVINO device.
+    Devices {
+        #[arg(long, default_value = "artifacts")]
+        artifacts: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     Inkscape(inkscape::Options),
     Vectorize {
         #[arg(required = true)]
@@ -66,6 +70,8 @@ enum Command {
         output: PathBuf,
         #[arg(long, value_enum, default_value = "fp16")]
         profile: Profile,
+        #[arg(long, default_value = "auto")]
+        device: String,
         #[arg(long, default_value_t = 30000, value_parser = clap::value_parser!(u32).range(1..=30000))]
         limit: u32,
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
@@ -134,11 +140,22 @@ fn run() -> Result<bool> {
             inkscape::run(options, None)?;
             Ok(true)
         }
-        Command::Devices => {
-            let core = openvino::Core::new()?;
-            println!("OpenVINO {}", openvino::version().build_number);
-            for (device, name) in engine::devices(&core)? {
-                println!("{device}\t{name}");
+        Command::Devices { artifacts, json } => {
+            let control = Control::new(None)?;
+            let devices = engine::check_devices(&artifacts, &control)?;
+            if json {
+                println!("{}", serde_json::to_string(&devices)?);
+            } else {
+                println!("OpenVINO {}", openvino::version().build_number);
+                for device in devices {
+                    println!("{}  {}", device.id, device.name);
+                    for check in device.checks {
+                        match check.error {
+                            None => println!("  {}: OK", check.profile.name()),
+                            Some(error) => println!("  {}: {error}", check.profile.name()),
+                        }
+                    }
+                }
             }
             Ok(true)
         }
@@ -147,6 +164,7 @@ fn run() -> Result<bool> {
             artifacts,
             output,
             profile,
+            device,
             limit,
             timeout,
             measure,
@@ -169,10 +187,13 @@ fn run() -> Result<bool> {
             let monitor = measure.then(monitor::Monitor::new).transpose()?;
             let result = engine::vectorize(
                 &artifacts,
-                profile,
+                engine::ModelOptions {
+                    profile,
+                    device: &device,
+                    limit: limit as usize,
+                },
                 &images,
                 &output,
-                limit as usize,
                 &control,
                 monitor.as_ref(),
             );

@@ -18,6 +18,7 @@ target/
 
 # Local models and generated results
 /models/
+/Data/
 /artifacts/
 /outputs/
 /.cache/

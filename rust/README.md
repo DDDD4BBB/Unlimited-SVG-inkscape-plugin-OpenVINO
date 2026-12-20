@@ -2,7 +2,7 @@
 
 CLI поддерживает `fp16` и `int8` на Intel Arc B580. Оба профиля сохраняют KV-кэш в FP16. FP16 используется по умолчанию. При подготовке артефактов Python экспортирует те же stateful-графы `merged_fp16` и `merged_int8`, которые использует Python CLI. После экспорта для инференса достаточно EXE, DLL OpenVINO и каталога `artifacts`.
 
-Из корня репозитория после подготовки `artifacts/full` и `artifacts/int8` по [инструкциям OpenVINO](../ov/FULL.md) и [описанию профилей](../ov/README.md):
+Из корня репозитория после [подготовки модели](../README.md#подготовка-модели) выполните следующие команды.
 
 ```powershell
 & ./ov/.venv/Scripts/python.exe ov/export_rust.py
@@ -10,10 +10,10 @@ $sdk = Resolve-Path ov/.venv/Lib/site-packages/openvino
 $env:PATH = "$sdk/libs;$env:PATH"
 cargo build --release --locked --manifest-path rust/Cargo.toml
 & ./rust/target/release/unlimited-svg.exe devices
-& ./rust/target/release/unlimited-svg.exe vectorize --profile int8 --output outputs/rust-gear 'Data/Шестерня.png'
+& ./rust/target/release/unlimited-svg.exe vectorize --device GPU.0 --profile int8 --output outputs/rust-gear 'C:/images/gear.png'
 ```
 
-Для сборки нужны MSVC с Windows SDK и заголовки OpenVINO. Для другого расположения SDK задайте `UNLIMITED_SVG_OPENVINO` на каталог с `include` и `libs`. Укажите каталог DLL той же версии в `PATH`. Артефакты Rust лежат в `artifacts/rust` рядом с ранее экспортированными IR. По умолчанию CLI ищет `artifacts` относительно текущего каталога. Путь можно передать через `--artifacts`.
+Для сборки нужны MSVC с Windows SDK и заголовки OpenVINO. Для другого расположения SDK задайте `UNLIMITED_SVG_OPENVINO` на каталог с `include` и `libs`. Укажите каталог DLL той же версии в `PATH`. Артефакты Rust лежат в `artifacts/rust` рядом с ранее экспортированными IR. По умолчанию CLI ищет `artifacts` относительно текущего каталога. Путь можно передать через `--artifacts`. Команда `devices` проверяет прохождение модели на каждом GPU OpenVINO для FP16 и INT8. Укажите идентификатор успешно проверенного устройства через `--device`. Значение `auto` выбирает первый GPU из списка OpenVINO.
 
 `vectorize` принимает один или несколько PNG и создаёт новый каталог `--output`. Для каждого файла сохраняются подготовленный PNG, токены, исходный ответ, диагностика и успешно разобранный SVG. Лимит по умолчанию составляет 30 000 токенов. Для диагностики используйте `--limit 128`. Код выхода 1 означает, что для части входов отсутствует корректный SVG. Код 2 означает ошибку выполнения.
 

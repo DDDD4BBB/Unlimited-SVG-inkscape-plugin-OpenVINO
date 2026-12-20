@@ -2,6 +2,9 @@
 <inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
   <name>Векторизовать через Unlimited-SVG</name>
   <id>org.unlimited-svg.vectorize</id>
+  <param name="device" type="optiongroup" appearance="combo" gui-text="Устройство OpenVINO">
+    <option value="auto">Автоматически</option>
+  </param>
   <param name="profile" type="optiongroup" appearance="combo" gui-text="Профиль">
     <option value="fp16">FP16</option>
     <option value="int8">INT8</option>

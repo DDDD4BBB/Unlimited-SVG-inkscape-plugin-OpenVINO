@@ -30,6 +30,8 @@ pub(crate) struct Options {
     keep_original: bool,
     #[arg(long, value_enum, default_value = "fp16")]
     profile: Profile,
+    #[arg(long, default_value = "auto")]
+    device: String,
     #[arg(long, default_value_t = 30000, value_parser = clap::value_parser!(u32).range(1..=30000))]
     limit: u32,
     #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u64).range(1..))]
@@ -61,6 +63,26 @@ pub(crate) fn run(options: Options, installed_dir: Option<&Path>) -> Result<()> 
         options.ids.len() == 1,
         "Выделите одно встроенное изображение PNG"
     );
+    let device = if let Some(dir) = installed_dir {
+        let report_file = File::open(dir.join("devices.json"))
+            .context("Запустите установщик, чтобы проверить устройства OpenVINO")?;
+        let checked: Vec<engine::DeviceCheck> = serde_json::from_reader(report_file)?;
+        checked
+            .into_iter()
+            .find(|device| {
+                (options.device == "auto" || options.device == device.id)
+                    && device.checks.iter().any(|check| {
+                        check.profile == options.profile && check.error.is_none()
+                    })
+            })
+            .with_context(|| format!(
+                "Устройство {} не прошло проверку профиля {}. Выберите совместимое устройство или снова запустите установщик.",
+                options.device, options.profile.name()
+            ))?
+            .id
+    } else {
+        options.device
+    };
     let mut source = String::new();
     let mut reader: Box<dyn Read> = match options.document.as_deref() {
         Some(path) if path != Path::new("-") => Box::new(
@@ -99,11 +121,14 @@ pub(crate) fn run(options: Options, installed_dir: Option<&Path>) -> Result<()> 
                 .unwrap_or_else(|| Path::new("Inkscape"));
             engine::vectorize_embedded(
                 &path,
-                options.profile,
+                engine::ModelOptions {
+                    profile: options.profile,
+                    device: &device,
+                    limit: options.limit as usize,
+                },
                 source_path,
                 canvas,
                 placement,
-                options.limit as usize,
                 &control,
             )
         },

@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use openvino::{
     Core, DeviceType, ElementType, InferRequest, PropertyKey, RwPropertyKey, Shape, Tensor,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
@@ -21,14 +22,98 @@ use crate::{
 
 type Timings = BTreeMap<String, f64>;
 
-pub fn devices(core: &Core) -> Result<Vec<(DeviceType<'static>, String)>> {
-    core.available_devices()?
-        .iter()
+pub struct ModelOptions<'a> {
+    pub profile: Profile,
+    pub device: &'a str,
+    pub limit: usize,
+}
+
+fn devices(core: &Core) -> Result<Vec<(DeviceType<'static>, String)>> {
+    Ok(core
+        .available_devices()?
+        .into_iter()
         .map(|device| {
-            let name = core.get_property(device, &PropertyKey::DeviceFullName)?;
-            Ok((device.to_owned(), name.trim().to_owned()))
+            let name = core
+                .get_property(&device, &PropertyKey::DeviceFullName)
+                .unwrap_or_else(|_| device.to_string());
+            (device.to_owned(), name.trim().to_owned())
         })
-        .collect()
+        .collect())
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct DeviceCheck {
+    pub id: String,
+    pub name: String,
+    pub checks: Vec<ProfileCheck>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ProfileCheck {
+    pub profile: Profile,
+    pub error: Option<String>,
+}
+
+fn is_gpu(device: &str) -> bool {
+    device == "GPU" || device.starts_with("GPU.")
+}
+
+pub fn check_devices(artifact_dir: &Path, control: &Control) -> Result<Vec<DeviceCheck>> {
+    let core = Core::new()?;
+    let devices = devices(&core)?;
+    let mut report = Vec::new();
+    for (device, name) in devices {
+        let id = device.to_string();
+        let mut checks = Vec::new();
+        for profile in [Profile::Fp16, Profile::Int8] {
+            control.check()?;
+            let result = if is_gpu(&id) {
+                probe(artifact_dir, profile, &id, control)
+            } else {
+                Err(anyhow::anyhow!(
+                    "The bundled decoder requires the Intel GPU plugin and its custom OpenCL kernels"
+                ))
+            };
+            checks.push(ProfileCheck {
+                profile,
+                error: result.err().map(|error| format!("{error:#}")),
+            });
+        }
+        report.push(DeviceCheck { id, name, checks });
+    }
+    Ok(report)
+}
+
+fn probe(artifact_dir: &Path, profile: Profile, device: &str, control: &Control) -> Result<()> {
+    let mut engine = Engine::new(artifact_dir, profile, device, false)?;
+    let size = SIZE as u32;
+    let canvas = image::RgbImage::new(size, size);
+    let placement = preprocess::Placement {
+        width: size,
+        height: size,
+        x: 0,
+        y: 0,
+    };
+    let mut job = Job::new(Path::new("device probe"), &canvas, placement);
+    engine.prefill(std::slice::from_mut(&mut job), control, None)?;
+
+    let mut decoder = engine.decoder(control, None)?;
+    // Always execute a decoder step, even if the first synthetic token is EOS.
+    let (token, _) = argmax(&job.values)?;
+    decoder.seed(&job.cache)?;
+    let mut hidden = [0.0; HIDDEN];
+    engine.assets.embedding(token, &mut hidden)?;
+    let (next, score) = decoder.step(
+        &hidden,
+        &engine.assets.cos[PREFIX * HEAD_DIM..][..HEAD_DIM],
+        &engine.assets.sin[PREFIX * HEAD_DIM..][..HEAD_DIM],
+        control,
+    )?;
+    ensure!(
+        (next as usize) < VOCAB && score.is_finite(),
+        "Invalid decoder logits"
+    );
+    Ok(())
 }
 
 fn tensor(shape: &[i64], values: &[f32]) -> Result<Tensor> {
@@ -136,12 +221,14 @@ fn stage(monitor: Option<&Monitor>, name: &str) -> Result<()> {
 }
 
 impl Engine {
-    fn new(artifact_dir: &Path, profile: Profile, verbose: bool) -> Result<Self> {
+    fn new(artifact_dir: &Path, profile: Profile, requested: &str, verbose: bool) -> Result<Self> {
         let mut core = Core::new()?;
         let (device, card) = devices(&core)?
             .into_iter()
-            .find(|(device, name)| device.as_ref().starts_with("GPU") && name.contains("B580"))
-            .context("OpenVINO could not find Intel Arc B580")?;
+            .find(|(device, _)| {
+                is_gpu(device.as_ref()) && (requested == "auto" || requested == device.as_ref())
+            })
+            .with_context(|| format!("No supported OpenVINO GPU matches {requested}. Run the devices command or reinstall the Inkscape extension to refresh the list."))?;
         core.set_property(&device, &RwPropertyKey::HintInferencePrecision, "f16")?;
         let assets = Assets::load(&artifact_dir.join("full"), &artifact_dir.join("rust"))?;
         if verbose {
@@ -373,19 +460,18 @@ impl Engine {
 
 pub fn vectorize_embedded(
     artifact_dir: &Path,
-    profile: Profile,
+    options: ModelOptions<'_>,
     path: &Path,
     canvas: &image::RgbImage,
     placement: preprocess::Placement,
-    limit: usize,
     control: &Control,
 ) -> Result<String> {
     control.check()?;
-    let mut engine = Engine::new(artifact_dir, profile, false)?;
+    let mut engine = Engine::new(artifact_dir, options.profile, options.device, false)?;
     let mut job = Job::new(path, canvas, placement);
     engine.prefill(std::slice::from_mut(&mut job), control, None)?;
     let mut decoder = engine.decoder(control, None)?;
-    let generation = engine.generate(&job, &mut decoder, limit, control)?;
+    let generation = engine.generate(&job, &mut decoder, options.limit, control)?;
     control.check()?;
     ensure!(
         !generation.raw.contains("<!DOCTYPE"),
@@ -398,16 +484,19 @@ pub fn vectorize_embedded(
 
 pub fn vectorize(
     artifact_dir: &Path,
-    profile: Profile,
+    options: ModelOptions<'_>,
     paths: &[PathBuf],
     output: &Path,
-    limit: usize,
     control: &Control,
     monitor: Option<&Monitor>,
 ) -> Result<bool> {
     let start = Instant::now();
     control.check()?;
-    let mut engine = Engine::new(artifact_dir, profile, true)?;
+    let mut engine = Engine::new(artifact_dir, options.profile, options.device, true)?;
+    ensure!(
+        monitor.is_none() || engine.card.contains("B580"),
+        "DXGI memory measurement is only supported for the Intel Arc B580"
+    );
     let mut jobs = Vec::with_capacity(paths.len());
     for path in paths {
         control.check()?;
@@ -426,15 +515,15 @@ pub fn vectorize(
         let name = job.path.file_stem().context("Input needs a file name")?;
         stage(monitor, &format!("decode_{}", name.to_string_lossy()))?;
         let generation = engine
-            .generate(&job, &mut decoder, limit, control)
+            .generate(&job, &mut decoder, options.limit, control)
             .with_context(|| format!("Decoding {}", job.path.display()))?;
-        valid &= engine.save(&job, &output.join(name), limit, generation)?;
+        valid &= engine.save(&job, &output.join(name), options.limit, generation)?;
     }
     write_json(
         &output.join("timing.json"),
         &json!({
             "wall": start.elapsed().as_secs_f64(), "compilation": engine.compilation,
-            "device": engine.card, "profile": profile.name(),
+            "device": engine.card, "profile": options.profile.name(),
         }),
     )?;
     Ok(valid)
